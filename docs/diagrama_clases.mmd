@@ -1,0 +1,104 @@
+classDiagram
+    direction TB
+
+    class Rol {
+        <<enumeration>>
+        MESERO
+        COCINERO
+        CAJERO
+        ADMIN
+    }
+
+    class EstadoMesa {
+        <<enumeration>>
+        LIBRE
+        OCUPADA
+        RESERVADA
+    }
+
+    class EstadoPedido {
+        <<enumeration>>
+        ABIERTO
+        EN_COCINA
+        LISTO
+        ENTREGADO
+        PAGADO
+        CANCELADO
+    }
+
+    class MetodoPago {
+        <<enumeration>>
+        EFECTIVO
+        TARJETA
+        TRANSFERENCIA
+    }
+
+    class Usuario {
+        -Long id
+        -String nombre
+        -String usuario
+        -String claveHash
+        -Rol rol
+        -Boolean activo
+        +verificarClave(clave)
+    }
+
+    class Mesa {
+        -Long id
+        -Int numero
+        -Int capacidad
+        -EstadoMesa estado
+        +ocupar()
+        +liberar()
+    }
+
+    class Producto {
+        -Long id
+        -String nombre
+        -String categoria
+        -BigDecimal precio
+        -Boolean disponible
+        +cambiarDisponibilidad()
+    }
+
+    class Pedido {
+        -Long id
+        -Long mesaId
+        -Long meseroId
+        -EstadoPedido estado
+        -OffsetDateTime fechaApertura
+        -OffsetDateTime fechaEnvio
+        -OffsetDateTime fechaCierre
+        +calcularSubtotal()
+        +enviarACocina()
+        +marcarListo()
+    }
+
+    class DetallePedido {
+        -Long id
+        -Long pedidoId
+        -Long productoId
+        -String nombre
+        -Int cantidad
+        -BigDecimal precioUnitario
+        -String nota
+        +subtotalLinea()
+    }
+
+    class Pago {
+        -Long id
+        -Long pedidoId
+        -MetodoPago metodo
+        -BigDecimal subtotal
+        -BigDecimal impuesto
+        -BigDecimal propina
+        -BigDecimal total
+        -OffsetDateTime fecha
+        +generarRecibo()
+    }
+
+    Usuario "1" --> "0..*" Pedido : atiende
+    Mesa "1" --> "0..*" Pedido : asignada
+    Pedido "1" *-- "1..*" DetallePedido : contiene
+    Producto "1" --> "0..*" DetallePedido : referencia
+    Pedido "1" --> "0..1" Pago : cancela

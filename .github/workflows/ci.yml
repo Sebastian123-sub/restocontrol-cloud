@@ -1,0 +1,54 @@
+name: RestoControl CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: resto
+          POSTGRES_PASSWORD: resto_ci_password
+          POSTGRES_DB: catalogo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Crear segunda BD PostgreSQL aislada (pedidos)
+        run: |
+          PGPASSWORD=resto_ci_password psql -h localhost -U resto -d catalogo -c "CREATE DATABASE pedidos;"
+
+      - name: Configurar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+
+      - name: Ejecutar pruebas automáticas (H2 + PostgreSQL 16 real)
+        env:
+          TEST_POSTGRES_CATALOGO_URL: postgresql://resto:resto_ci_password@localhost:5432/catalogo?sslmode=disable
+          TEST_POSTGRES_PEDIDOS_URL: postgresql://resto:resto_ci_password@localhost:5432/pedidos?sslmode=disable
+        run: gradle test --no-daemon
+
+      - name: Verificar empaquetado de los 3 microservicios
+        run: gradle :catalogo-service:installDist :pedidos-service:installDist :bff-service:installDist --no-daemon -x test

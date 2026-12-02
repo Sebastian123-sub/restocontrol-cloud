@@ -1,0 +1,25 @@
+graph TB
+    subgraph Usuarios
+        M[Mesero / Cocinero / Cajero]
+        A[Administrador]
+    end
+
+    subgraph Plataforma_RestoControl["Plataforma RestoControl Cloud (Microservicios Kotlin / Ktor)"]
+        CLI["Cliente / Consumidor HTTPS<br/>(curl · Swagger · Suite pruebas_aceptacion · traceparent W3C)"]
+        EDGE["Edge / Reverse Proxy<br/>(Nginx Rate Limit + Balanceo en Docker)"]
+        BFF["BFF Gateway (rc-bff · /v1/*)<br/>(Ktor 3.2 · Circuit Breaker · Backoff+Jitter · X-Degraded)"]
+        CAT["Core 1: rc-catalogo<br/>(Ktor 3.2 · /auth/login · /mesas · /productos · /usuarios)"]
+        PED["Core 2: rc-pedidos<br/>(Ktor 3.2 · /pedidos · cocina · caja PDF · /reportes)"]
+        DB_CAT[("PostgreSQL 16 #1 (Neon)<br/>BD Catálogo")]
+        DB_PED[("PostgreSQL 16 #2 (Neon)<br/>BD Pedidos")]
+    end
+
+    M -->|"Opera salón, cocina y cobros"| CLI
+    A -->|"Administra carta, personal y reportes"| CLI
+    CLI -->|"HTTPS /v1/* (Bearer JWT RS256 + traceparent)"| EDGE
+    EDGE -->|"Proxy balanceado (HTTP :8080)"| BFF
+    BFF -->|"HTTP + traceparent + Circuit Breaker"| CAT
+    BFF -->|"HTTP + traceparent + Circuit Breaker"| PED
+    PED -->|"HTTP interno + Circuit Breaker (sin compartir BD)"| CAT
+    CAT -->|"JDBC TLS / HikariCP + Flyway"| DB_CAT
+    PED -->|"JDBC TLS / HikariCP + Flyway"| DB_PED

@@ -1,0 +1,61 @@
+{
+  "descripcion": "Evidencia real de trazas W3C Trace Context (traceparent + X-Trace-Id) y autenticacion JWT RS256",
+  "implementacion": [
+    "nucleo/src/main/kotlin/co/resto/nucleo/observabilidad/Telemetria.kt",
+    "nucleo/src/main/kotlin/co/resto/nucleo/seguridad/JwtRS256.kt",
+    "bff-service/src/main/kotlin/co/resto/bff/BffApp.kt"
+  ],
+  "cabecera_entrante_w3c": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "cabeceras_respuesta": {
+    "X-Trace-Id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-<span_id_16hex>-01"
+  },
+  "algoritmo_jwt": "RS256 (RSA-2048, iss=restocontrol, aud=restocontrol-api, exp=8h, bcrypt cost=12)",
+  "logs_json_reales_JsonLogLayout": [
+    {
+      "timestamp": "2026-12-01T14:04:20.517Z",
+      "nivel": "INFO",
+      "logger": "rc-bff",
+      "class": "http.rc-bff",
+      "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "span_id": "6f7a179a0f37ecee",
+      "msg": "GET /salud -> 200 (14,3 ms)"
+    },
+    {
+      "timestamp": "2026-12-01T14:04:20.587Z",
+      "nivel": "INFO",
+      "logger": "rc-pedidos",
+      "class": "http.rc-pedidos",
+      "trace_id": "d7d4933ad71b9e817af85282fc5388de",
+      "span_id": "39b271f1f73ea758",
+      "msg": "GET /health/ready -> 200 (1,5 ms)"
+    },
+    {
+      "timestamp": "2026-12-01T14:04:20.587Z",
+      "nivel": "INFO",
+      "logger": "rc-catalogo",
+      "class": "http.rc-catalogo",
+      "trace_id": "d7d4933ad71b9e817af85282fc5388de",
+      "span_id": "5a4013e2a42fe554",
+      "msg": "GET /health/ready -> 200 (1,7 ms)"
+    },
+    {
+      "timestamp": "2026-12-01T14:04:20.589Z",
+      "nivel": "INFO",
+      "logger": "rc-bff",
+      "class": "http.rc-bff",
+      "trace_id": "d7d4933ad71b9e817af85282fc5388de",
+      "span_id": "ec92541a28996ff9",
+      "msg": "GET /health/ready -> 200 (8,1 ms)"
+    },
+    {
+      "timestamp": "2026-12-01T14:04:16.462Z",
+      "nivel": "INFO",
+      "logger": "rc-catalogo",
+      "class": "http.rc-catalogo",
+      "trace_id": "d43b503427e8956146a38af218d03faf",
+      "span_id": "fe475c8e5a9a692f",
+      "msg": "POST /auth/login -> 200 (269,3 ms)"
+    }
+  ]
+}

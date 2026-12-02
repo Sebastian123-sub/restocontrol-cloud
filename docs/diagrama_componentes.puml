@@ -1,0 +1,42 @@
+@startuml Diagrama_Componentes_RestoControl
+skinparam componentStyle uml2
+
+package "Consumidor API (/v1)" {
+    [Cliente HTTPS\n(curl / Swagger / pruebas_aceptacion\nBearer RS256 + W3C traceparent)] as HTTP
+}
+
+package "Perímetro" {
+    [Nginx Edge Proxy\n(Rate Limit + Balanceo en Docker)] as EDGE
+}
+
+package "BFF (bff-service)" {
+    [BffApp\n(/v1/*, /v1/mesas, /health/live, /health/ready)] as BFF
+    [PoliticaResiliencia\n(CircuitBreaker + Backoff + Jitter)] as CB
+    [Telemetria W3C\n(traceparent + JsonLogLayout)] as TEL
+    BFF --> CB
+    BFF ..> TEL
+}
+
+package "Servicios Core + nucleo" {
+    [rc-catalogo\n(Login RS256/bcrypt, Mesas, Productos)] as CAT
+    [rc-pedidos\n(Pedidos, Cocina, Anti-BOLA, Caja PDF)] as PED
+    [JwtRS256 & RBAC] as SEC
+    [NeonDb\n(HikariCP + Flyway + SELECT 1)] as DBPOOL
+
+    CAT ..> SEC
+    PED ..> SEC
+    PED --> CAT : CatalogoHttpCliente (HTTP + Breaker)
+    CAT --> DBPOOL
+    PED --> DBPOOL
+}
+
+database "PostgreSQL 16 #1\n(BD Catálogo)" as DB1
+database "PostgreSQL 16 #2\n(BD Pedidos)" as DB2
+
+HTTP --> EDGE : HTTPS + Bearer JWT + traceparent
+EDGE --> BFF : HTTP :8080
+CB --> CAT : HTTP + traceparent
+CB --> PED : HTTP + traceparent
+DBPOOL --> DB1
+DBPOOL --> DB2
+@enduml

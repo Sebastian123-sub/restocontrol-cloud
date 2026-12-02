@@ -1,0 +1,61 @@
+services:
+  - type: web
+    name: rc-catalogo
+    runtime: docker
+    dockerfilePath: ./Dockerfile.catalogo
+    region: virginia
+    plan: free
+    healthCheckPath: /health/ready
+    envVars:
+      - key: RC_ENTORNO
+        value: prod
+      - key: RC_DATABASE_URL
+        sync: false
+      - key: RC_JWT_PUBLIC_KEY
+        sync: false
+      - key: RC_JWT_PRIVATE_KEY
+        sync: false
+      - key: RC_JWT_AUDIENCE
+        value: restocontrol-api
+      - key: SEED_DEMO
+        value: "false"
+      - key: SEED_CLAVE
+        sync: false
+
+  - type: web
+    name: rc-pedidos
+    runtime: docker
+    dockerfilePath: ./Dockerfile.pedidos
+    region: virginia
+    plan: free
+    healthCheckPath: /health/ready
+    envVars:
+      - key: RC_ENTORNO
+        value: prod
+      - key: RC_DATABASE_URL
+        sync: false
+      - key: RC_JWT_PUBLIC_KEY
+        sync: false
+      - key: RC_JWT_AUDIENCE
+        value: restocontrol-api
+      - key: RC_URL_CATALOGO
+        sync: false
+
+  - type: web
+    name: rc-bff
+    runtime: docker
+    dockerfilePath: ./Dockerfile.bff
+    region: virginia
+    plan: free
+    healthCheckPath: /health/live
+    envVars:
+      - key: RC_ENTORNO
+        value: prod
+      - key: RC_URL_CATALOGO
+        sync: false
+      - key: RC_URL_PEDIDOS
+        sync: false
+      - key: RC_TIMEOUT_CONEXION_MS
+        value: "15000"
+      - key: RC_TIMEOUT_LECTURA_MS
+        value: "60000"

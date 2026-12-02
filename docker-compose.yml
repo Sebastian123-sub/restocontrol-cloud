@@ -1,0 +1,96 @@
+name: restocontrol-cloud
+services:
+  db-catalogo:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: catalogo
+      POSTGRES_USER: ${DB_USER:?define DB_USER en .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?define DB_PASSWORD en .env}
+    volumes: [pg_catalogo:/var/lib/postgresql/data]
+    ports: ["5433:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d catalogo"]
+      interval: 3s
+      retries: 20
+
+  db-pedidos:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: pedidos
+      POSTGRES_USER: ${DB_USER:?define DB_USER en .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?define DB_PASSWORD en .env}
+    volumes: [pg_pedidos:/var/lib/postgresql/data]
+    ports: ["5434:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d pedidos"]
+      interval: 3s
+      retries: 20
+
+  rc-catalogo:
+    build:
+      context: .
+      dockerfile: Dockerfile.catalogo
+    depends_on: { db-catalogo: { condition: service_healthy } }
+    environment:
+      PORT: 8081
+      RC_DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@db-catalogo:5432/catalogo?sslmode=disable
+      RC_JWT_PUBLIC_KEY: ${RC_JWT_PUBLIC_KEY:?define RC_JWT_PUBLIC_KEY en .env}
+      RC_JWT_PRIVATE_KEY: ${RC_JWT_PRIVATE_KEY:-}
+      RC_JWT_AUDIENCE: ${RC_JWT_AUDIENCE:-restocontrol-api}
+      SEED_DEMO: ${SEED_DEMO:-false}
+      SEED_CLAVE: ${SEED_CLAVE:-}
+
+  rc-pedidos:
+    build:
+      context: .
+      dockerfile: Dockerfile.pedidos
+    depends_on:
+      db-pedidos: { condition: service_healthy }
+      rc-catalogo: { condition: service_started }
+    environment:
+      PORT: 8082
+      RC_DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@db-pedidos:5432/pedidos?sslmode=disable
+      RC_JWT_PUBLIC_KEY: ${RC_JWT_PUBLIC_KEY:?define RC_JWT_PUBLIC_KEY en .env}
+      RC_JWT_AUDIENCE: ${RC_JWT_AUDIENCE:-restocontrol-api}
+      RC_URL_CATALOGO: http://rc-catalogo:8081
+
+  rc-bff-1:
+    build:
+      context: .
+      dockerfile: Dockerfile.bff
+    depends_on:
+      rc-catalogo: { condition: service_started }
+      rc-pedidos: { condition: service_started }
+    environment:
+      PORT: 8080
+      RC_URL_CATALOGO: http://rc-catalogo:8081
+      RC_URL_PEDIDOS: http://rc-pedidos:8082
+      RC_TIMEOUT_CONEXION_MS: ${RC_TIMEOUT_CONEXION_MS:-15000}
+      RC_TIMEOUT_LECTURA_MS: ${RC_TIMEOUT_LECTURA_MS:-60000}
+
+  rc-bff-2:
+    build:
+      context: .
+      dockerfile: Dockerfile.bff
+    depends_on:
+      rc-catalogo: { condition: service_started }
+      rc-pedidos: { condition: service_started }
+    environment:
+      PORT: 8080
+      RC_URL_CATALOGO: http://rc-catalogo:8081
+      RC_URL_PEDIDOS: http://rc-pedidos:8082
+      RC_TIMEOUT_CONEXION_MS: ${RC_TIMEOUT_CONEXION_MS:-15000}
+      RC_TIMEOUT_LECTURA_MS: ${RC_TIMEOUT_LECTURA_MS:-60000}
+
+  edge:
+    image: nginx:alpine
+    depends_on:
+      - rc-bff-1
+      - rc-bff-2
+    volumes:
+      - ./edge/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports: ["8080:8080"]
+
+volumes:
+  pg_catalogo:
+  pg_pedidos:

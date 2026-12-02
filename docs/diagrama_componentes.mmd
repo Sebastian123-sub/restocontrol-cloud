@@ -1,0 +1,41 @@
+graph TB
+    subgraph Cliente["Consumidor API (/v1)"]
+        HTTP["Cliente HTTPS (curl / Swagger / pruebas_aceptacion.ps1 · W3C traceparent)"]
+    end
+
+    subgraph Perimetro["Perímetro / Edge"]
+        EDGE["Nginx Edge Proxy (Rate Limit + Balanceo rc-bff-1/2 en Docker)"]
+    end
+
+    subgraph BFF["BFF Service (rc-bff)"]
+        BFF_R["BffApp (Rutas /v1/*, Agregación /v1/mesas, /health/live, /health/ready)"]
+        CB["PoliticaResiliencia (CircuitBreaker + Backoff + Jitter)"]
+        TEL_B["Telemetria W3C (traceparent + X-Trace-Id + JsonLogLayout)"]
+        BFF_R --> CB
+        BFF_R -.-> TEL_B
+    end
+
+    subgraph Core["Servicios Core (Ktor 3.2 + nucleo)"]
+        CAT["rc-catalogo (Auth RS256/bcrypt, Mesas, Productos, Usuarios)"]
+        PED["rc-pedidos (Pedidos, Cocina, Anti-BOLA, Caja PDF, Reportes)"]
+        SEC["JwtRS256 (RSA-2048, RBAC 403, Scopes)"]
+        DBPOOL["NeonDb (HikariCP + Flyway + SELECT 1 /health/ready)"]
+
+        CAT -.-> SEC
+        PED -.-> SEC
+        PED -->|"CatalogoHttpCliente + CircuitBreaker"| CAT
+        CAT --> DBPOOL
+        PED --> DBPOOL
+    end
+
+    subgraph Persistencia["Persistencia PostgreSQL 16 (Neon / Docker)"]
+        DB1[("BD Catálogo")]
+        DB2[("BD Pedidos")]
+    end
+
+    HTTP -->|"HTTPS / REST + traceparent"| EDGE
+    EDGE -->|"HTTP :8080"| BFF_R
+    CB -->|"HTTP + traceparent"| CAT
+    CB -->|"HTTP + traceparent"| PED
+    DBPOOL --> DB1
+    DBPOOL --> DB2

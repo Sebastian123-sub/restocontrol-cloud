@@ -1,0 +1,34 @@
+=== EVIDENCIA 4: CIRCUIT BREAKER, BACKOFF+JITTER Y DEGRADACIÓN GRACEFUL (X-DEGRADED) ===
+
+1. Implementación real verificada:
+- Resiliencia compartida: nucleo/src/main/kotlin/co/resto/nucleo/resiliencia/Resiliencia.kt
+  * CircuitBreaker con ventana deslizante (10 peticiones, mín 5 muestras, umbral 50%, cooldown 15000ms).
+  * PoliticaResiliencia: backoff exponencial + jitter (3 intentos, solo 502/503/504 o IOException; nunca 4xx).
+- BFF Degradación Graceful: bff-service/src/main/kotlin/co/resto/bff/BffApp.kt
+  * En `GET /v1/mesas` (y `/mesas`), consulta en paralelo `rc-catalogo/mesas` y `rc-pedidos/pedidos/activos`.
+  * Si `rc-pedidos` falla o su breaker está OPEN, responde `200 OK` con las mesas del catálogo + cabeceras:
+    `X-Degraded: true` y `X-Circuit-Breaker: OPEN`.
+  * En rutas directas a `rc-pedidos` (ej. `GET /v1/pedidos/1`), cuando el breaker está OPEN aplica fail-fast
+    devolviendo `503 Service Unavailable` + `X-Circuit-Breaker: OPEN` sin saturar el microservicio caído.
+- Comunicación entre Core: pedidos-service/src/main/kotlin/co/resto/pedidos/CatalogoCliente.kt
+  * `CatalogoHttpCliente` protege las llamadas HTTP hacia `rc-catalogo` con `CircuitBreaker` y `PoliticaResiliencia`.
+
+2. Logs JSON reales de las pruebas automatizadas (`ResilienciaTest` y `BffTest`, 2026-12-01):
+
+A) Transición completa del Circuit Breaker (CLOSED -> OPEN -> HALF_OPEN -> CLOSED):
+{"timestamp":"2026-12-01T14:03:46.708Z","nivel":"WARN","logger":"restocontrol","class":"resiliencia.test-svc","trace_id":"00000000000000000000000000000000","span_id":"0000000000000000","msg":"CIRCUIT BREAKER [test-svc]: CLOSED -> OPEN (5/5 fallos = 100%)"}
+{"timestamp":"2026-12-01T14:03:46.717Z","nivel":"INFO","logger":"restocontrol","class":"resiliencia.test-svc","trace_id":"00000000000000000000000000000000","span_id":"0000000000000000","msg":"CIRCUIT BREAKER [test-svc]: OPEN -> HALF_OPEN"}
+{"timestamp":"2026-12-01T14:03:46.718Z","nivel":"INFO","logger":"restocontrol","class":"resiliencia.test-svc","trace_id":"00000000000000000000000000000000","span_id":"0000000000000000","msg":"CIRCUIT BREAKER [test-svc]: HALF_OPEN -> CLOSED"}
+
+B) Degradación graceful en GET /mesas (X-Degraded: true) + Fail-Fast en GET /pedidos/1 (503, 0.7ms):
+{"timestamp":"2026-12-01T14:04:24.468Z","nivel":"INFO","logger":"rc-bff","class":"http.rc-bff","trace_id":"d500edbdfb0e8848ef9dd47a7a04cd87","span_id":"0b7275e167137125","msg":"GET /mesas -> 200 (649,6 ms)"}
+{"timestamp":"2026-12-01T14:04:25.095Z","nivel":"WARN","logger":"rc-pedidos","class":"resiliencia.rc-pedidos","trace_id":"ed36f0685eb0894c692b54856c890257","span_id":"13c941b01831cae7","msg":"CIRCUIT BREAKER [rc-pedidos]: CLOSED -> OPEN (2/2 fallos = 100%)"}
+{"timestamp":"2026-12-01T14:04:25.096Z","nivel":"INFO","logger":"rc-bff","class":"http.rc-bff","trace_id":"86858c2aa104020700210eb4c344d33b","span_id":"e2316c872d0038fe","msg":"GET /mesas -> 200 (625,8 ms)"}
+{"timestamp":"2026-12-01T14:04:25.098Z","nivel":"WARN","logger":"rc-bff","class":"rc-bff","trace_id":"eb3b1ee602f80338994938b6afed9433","span_id":"8b612fb3edecb79e","msg":"Circuit Breaker OPEN bloqueó llamada a http://ped/pedidos/1"}
+{"timestamp":"2026-12-01T14:04:25.099Z","nivel":"INFO","logger":"rc-bff","class":"http.rc-bff","trace_id":"eb3b1ee602f80338994938b6afed9433","span_id":"8b612fb3edecb79e","msg":"GET /pedidos/1 -> 503 (0,7 ms)"}
+{"timestamp":"2026-12-01T14:04:25.102Z","nivel":"INFO","logger":"rc-bff","class":"http.rc-bff","trace_id":"11876eff013a83ae1557c5cd4b1e6a35","span_id":"4e8bb7c0e37cfc22","msg":"GET /mesas -> 200 (1,1 ms)"}
+
+3. Comportamiento observable para el cliente HTTP:
+- Cuando el BFF responde `X-Degraded: true` y `X-Circuit-Breaker: OPEN` en `GET /v1/mesas`, el consumidor sigue
+  recibiendo el catálogo de mesas operativo (`200 OK`), mientras las rutas dependientes de `rc-pedidos`
+  retornan `503 Service Unavailable` con `X-Circuit-Breaker: OPEN` en menos de 1 ms hasta que transcurra el cooldown.

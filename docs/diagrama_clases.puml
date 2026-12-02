@@ -1,0 +1,114 @@
+@startuml Diagrama_Clases_RestoControl
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam style strictuml
+
+title Diagrama de Clases del Dominio (UML) - RestoControl
+
+enum Rol {
+    MESERO
+    COCINERO
+    CAJERO
+    ADMIN
+}
+
+enum EstadoMesa {
+    LIBRE
+    OCUPADA
+    RESERVADA
+}
+
+enum EstadoPedido {
+    ABIERTO
+    EN_COCINA
+    LISTO
+    ENTREGADO
+    PAGADO
+    CANCELADO
+    +validarHacia(nuevo: EstadoPedido): Boolean
+}
+
+enum MetodoPago {
+    EFECTIVO
+    TARJETA
+    TRANSFERENCIA
+}
+
+class Usuario {
+    -id: Long
+    -nombre: String
+    -usuario: String
+    -claveHash: String
+    -rol: Rol
+    -activo: Boolean
+    +verificarClave(clavePlana: String): Boolean
+}
+
+class Mesa {
+    -id: Long
+    -numero: Int
+    -capacidad: Int
+    -estado: EstadoMesa
+    +ocupar(): void
+    +liberar(): void
+}
+
+class Producto {
+    -id: Long
+    -nombre: String
+    -categoria: String
+    -precio: BigDecimal
+    -disponible: Boolean
+    +cambiarDisponibilidad(estado: Boolean): void
+}
+
+class Pedido {
+    -id: Long
+    -mesaId: Long
+    -meseroId: Long
+    -estado: EstadoPedido
+    -fechaApertura: OffsetDateTime
+    -fechaEnvio: OffsetDateTime
+    -fechaCierre: OffsetDateTime
+    +calcularSubtotal(): BigDecimal
+    +enviarACocina(): void
+    +marcarListo(): void
+    +entregar(): void
+    +cancelar(): void
+}
+
+class DetallePedido {
+    -id: Long
+    -pedidoId: Long
+    -productoId: Long
+    -nombre: String
+    -cantidad: Int
+    -precioUnitario: BigDecimal
+    -nota: String
+    +subtotalLinea(): BigDecimal
+}
+
+class Pago {
+    -id: Long
+    -pedidoId: Long
+    -metodo: MetodoPago
+    -subtotal: BigDecimal
+    -impuesto: BigDecimal
+    -propina: BigDecimal
+    -total: BigDecimal
+    -fecha: OffsetDateTime
+    +generarRecibo(): ByteArray
+}
+
+Usuario "1" <-- "0..*" Pedido : atiende (meseroId)
+Mesa "1" <-- "0..*" Pedido : asignado a (mesaId)
+Pedido "1" *-- "1..*" DetallePedido : contiene líneas
+Producto "1" <-- "0..*" DetallePedido : referencia
+Pedido "1" -- "0..1" Pago : liquida
+
+Usuario ..> Rol
+Mesa ..> EstadoMesa
+Pedido ..> EstadoPedido
+Pago ..> MetodoPago
+
+@enduml

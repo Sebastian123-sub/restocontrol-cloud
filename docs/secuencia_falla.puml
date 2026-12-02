@@ -1,0 +1,66 @@
+@startuml Secuencia_Falla_RestoControl
+autonumber
+skinparam style strictuml
+skinparam sequenceMessageAlign center
+
+actor "Cliente HTTPS" as App
+participant "Nginx Edge / TLS" as Edge
+participant "rc-bff\n(Circuit Breaker)" as BFF
+participant "rc-catalogo\n(BD #1)" as Cat
+participant "rc-pedidos\n(BD #2)" as Ped
+
+title Flujo de Falla: Backoff+Jitter, Circuit Breaker OPEN y Degradación Graceful
+
+== Flujo 1: Falla Transitoria con Recuperación (Backoff Exponencial + Jitter) ==
+
+App -> Edge: GET /v1/productos\n(Bearer JWT RS256 + traceparent W3C)
+activate Edge
+Edge -> BFF: Proxy -> /v1/productos
+activate BFF
+
+BFF -> Cat: Intento 1: GET /productos
+Cat --> BFF: HTTP 503 (transitorio)
+note over BFF: PoliticaResiliencia: espera backoff + jitter
+
+BFF -> Cat: Intento 2: GET /productos
+Cat --> BFF: HTTP 200 OK
+BFF --> Edge: HTTP 200 OK (traceparent + X-Trace-Id)
+deactivate BFF
+Edge --> App: HTTP 200 OK
+deactivate Edge
+
+== Flujo 2: Falla Persistente -> Circuit Breaker OPEN y Degradación Graceful ==
+
+App -> Edge: GET /v1/mesas (traceparent W3C)
+activate Edge
+Edge -> BFF: Proxy -> /v1/mesas
+activate BFF
+
+par Agregación paralela en BffApp
+    BFF -> Cat: GET /mesas
+    Cat --> BFF: HTTP 200 OK (mesas)
+else
+    BFF -> Ped: GET /pedidos/activos
+    Ped --> BFF: HTTP 503 / Connection Timeout
+    note over BFF: Umbral >= 50% fallos\nCircuit Breaker rc-pedidos: CLOSED -> OPEN (15s)
+end
+
+BFF --> Edge: HTTP 200 OK (solo catálogo)\nX-Degraded: true\nX-Circuit-Breaker: OPEN
+deactivate BFF
+Edge --> App: HTTP 200 OK (X-Degraded: true)
+deactivate Edge
+note over App: Cliente recibe mesas del catálogo sin caída total
+
+== Flujo 3: Fail-Fast durante estado OPEN ==
+
+App -> Edge: GET /v1/pedidos/1
+activate Edge
+Edge -> BFF: Proxy -> /v1/pedidos/1
+activate BFF
+note over BFF: Breaker OPEN rechaza sin llamar a rc-pedidos
+BFF --> Edge: HTTP 503 Service Unavailable\nX-Circuit-Breaker: OPEN
+deactivate BFF
+Edge --> App: HTTP 503 (fail-fast < 1 ms)
+deactivate Edge
+
+@enduml

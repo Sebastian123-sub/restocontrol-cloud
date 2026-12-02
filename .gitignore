@@ -1,0 +1,11 @@
+.env
+.claves/
+*.pem
+*.key
+*.db
+build/
+.gradle/
+*.class
+.idea/
+__pycache__/
+.venv/

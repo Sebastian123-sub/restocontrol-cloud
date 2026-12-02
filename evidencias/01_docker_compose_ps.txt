@@ -1,0 +1,20 @@
+=== EVIDENCIA 1: TOPOLOGÍA DE CONTENEDORES (docker-compose.yml) ===
+Archivo fuente: docker-compose.yml (proyecto: restocontrol-cloud)
+
+Servicios definidos en el clúster local:
+1. db-catalogo   (postgres:16, puerto 5433->5432, healthcheck pg_isready -d catalogo)
+2. db-pedidos    (postgres:16, puerto 5434->5432, healthcheck pg_isready -d pedidos)
+3. rc-catalogo   (Dockerfile.catalogo, puerto interno 8081, depende de db-catalogo healthy)
+4. rc-pedidos    (Dockerfile.pedidos,  puerto interno 8082, depende de db-pedidos healthy y rc-catalogo)
+5. rc-bff-1      (Dockerfile.bff,      puerto interno 8080, réplica #1 del BFF)
+6. rc-bff-2      (Dockerfile.bff,      puerto interno 8080, réplica #2 del BFF)
+7. edge          (nginx:alpine,        puerto 8080->8080, rate limit 30r/s + balanceo entre rc-bff-1 y rc-bff-2)
+
+Comandos de arranque (requiere .env con DB_USER, DB_PASSWORD, RC_JWT_PUBLIC_KEY; y SEED_CLAVE solo si SEED_DEMO=true):
+$ Copy-Item .env.example .env
+$ docker compose up -d --build
+$ docker compose ps
+
+Política de secretos verificada:
+- No existe clave de demostración por defecto en código (`CatalogoService.sembrar` exige SEED_CLAVE >= 8 caracteres si SEED_DEMO=true).
+- `.env`, `.claves/`, `*.pem` y `*.key` están excluidos en `.gitignore`.

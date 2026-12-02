@@ -1,0 +1,11 @@
+FROM gradle:8.14-jdk17 AS build
+WORKDIR /src
+COPY . .
+RUN gradle :pedidos-service:installDist --no-daemon -x test
+
+FROM eclipse-temurin:17-jre
+RUN useradd -u 10001 -m app
+COPY --from=build /src/pedidos-service/build/install/pedidos-service /opt/server
+USER app
+EXPOSE 8082
+CMD ["/opt/server/bin/pedidos-service"]

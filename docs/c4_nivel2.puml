@@ -1,0 +1,31 @@
+@startuml C4_Nivel2_RestoControl
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Diagrama de Contenedores (C4 Nivel 2) - Sistema RestoControl Cloud
+
+Person(personal, "Mesero / Cocinero / Cajero", "Personal operativo que gestiona mesas, comandas, cocina y pagos.")
+Person(admin, "Administrador", "Gestiona catálogo, usuarios y consulta reportes gerenciales.")
+
+System_Boundary(c1, "Plataforma RestoControl Cloud") {
+    Container(cliente_http, "Cliente / Consumidor HTTPS", "curl, Swagger, scripts pruebas_aceptacion", "Consume exclusivamente las rutas versionadas /v1 del BFF con Bearer JWT RS256 y cabecera W3C traceparent.")
+    Container(edge, "Edge / Reverse Proxy", "Nginx (Docker) / TLS Render", "Rate limiting (30 req/s) y balanceo entre réplicas rc-bff-1 y rc-bff-2 en entorno Docker.")
+    Container(bff, "BFF Service (rc-bff)", "Ktor 3.2, Kotlin 2.1, Netty", "Puerta de enlace (/v1/*), agregación paralela GET /v1/mesas, Circuit Breaker, Backoff+Jitter y X-Degraded.")
+    Container(catalogo, "Catálogo Service (rc-catalogo)", "Ktor 3.2, Exposed, Flyway", "Autenticación JWT RS256 + bcrypt, mesas, productos y usuarios. Sondas /health/live y /health/ready.")
+    Container(pedidos, "Pedidos Service (rc-pedidos)", "Ktor 3.2, Exposed, PDFBox", "Gestión de comandas, cocina, anti-BOLA, caja, recibos PDF y reportes. Sondas /health/live y /health/ready.")
+    ContainerDb(db_cat, "BD Catálogo", "PostgreSQL 16 (Neon #1)", "Persistencia aislada de usuarios, productos y mesas.")
+    ContainerDb(db_ped, "BD Pedidos", "PostgreSQL 16 (Neon #2)", "Persistencia aislada de pedidos, detalle_pedido y pagos.")
+}
+
+Rel(personal, cliente_http, "Opera salón, cocina y cobros", "HTTPS / REST")
+Rel(admin, cliente_http, "Administra carta, personal y reportes", "HTTPS / REST")
+Rel(cliente_http, edge, "Envía solicitudes /v1/* + Bearer JWT RS256 + traceparent", "HTTPS / JSON")
+Rel(edge, bff, "Balancea tráfico entre réplicas", "HTTP :8080")
+Rel(bff, catalogo, "Enruta y agrega catálogo con Circuit Breaker", "HTTP + traceparent")
+Rel(bff, pedidos, "Enruta y agrega pedidos con Circuit Breaker", "HTTP + traceparent")
+Rel(pedidos, catalogo, "Consulta mesas y productos vía API HTTP", "HTTP + Circuit Breaker")
+Rel(catalogo, db_cat, "Transacciones ACID y migraciones Flyway", "JDBC TLS")
+Rel(pedidos, db_ped, "Transacciones ACID y migraciones Flyway", "JDBC TLS")
+
+@enduml

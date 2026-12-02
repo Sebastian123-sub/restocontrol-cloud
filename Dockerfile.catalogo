@@ -1,0 +1,11 @@
+FROM gradle:8.14-jdk17 AS build
+WORKDIR /src
+COPY . .
+RUN gradle :catalogo-service:installDist --no-daemon -x test
+
+FROM eclipse-temurin:17-jre
+RUN useradd -u 10001 -m app
+COPY --from=build /src/catalogo-service/build/install/catalogo-service /opt/server
+USER app
+EXPOSE 8081
+CMD ["/opt/server/bin/catalogo-service"]

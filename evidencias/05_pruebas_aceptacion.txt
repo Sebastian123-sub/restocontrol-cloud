@@ -1,0 +1,39 @@
+=== EVIDENCIA 5: SUITE DE 10 PRUEBAS DE ACEPTACIÓN + PRUEBAS AUTOMATIZADAS (CRITERIO G1) ===
+
+Scripts ejecutables en el repositorio:
+- PowerShell (Windows): tools/pruebas_aceptacion.ps1
+- Bash (Linux/macOS):   tools/pruebas_aceptacion.sh
+- Integración JUnit:    bff-service/src/test/kotlin/co/resto/bff/AceptacionSuiteTest.kt
+
+Comando ejecutado (2026-12-01):
+$ .\gradlew.bat test --rerun-tasks --no-daemon
+
+Resultados reales de los 10 casos de aceptación (co.resto.bff.AceptacionSuiteTest — PASSED en 6.091s):
+Test 1:  Sondas /salud, /health/live y /health/ready devuelven 200 OK y X-Trace-Id W3C ............ [PASSED]
+Test 2:  Autenticación exitosa POST /auth/login emite JWT RS256 válido ............................ [PASSED]
+Test 3:  Rechazo de autenticación POST /auth/login con clave incorrecta emite HTTP 401 ............ [PASSED]
+Test 4:  Rechazo de token malformado o manipulado emite HTTP 401 Unauthorized ..................... [PASSED]
+Test 5:  Restricción RBAC: Mesero intentando consultar reportes gerenciales recibe 403 ............ [PASSED]
+Test 6:  Apertura de comanda en mesa libre devuelve 201 y pasa mesa a OCUPADA ..................... [PASSED]
+Test 7:  Restricción anti-duplicados: segunda comanda en mesa OCUPADA emite 409 ................... [PASSED]
+Test 8:  Validación anti-BOLA: Mesero B intentando leer pedido de Mesero A recibe 404 ............. [PASSED]
+Test 9:  Validación de comanda vacía: intentar enviar pedido sin productos emite 409 .............. [PASSED]
+Test 10: Pago atómico: liquidación cierra comanda (PAGADO), genera PDF y libera mesa (LIBRE) ...... [PASSED]
+
+Resumen global de la suite Gradle:
+- co.resto.nucleo.ReglasTest:         10 PASSED, 0 FAILED (reglas de negocio, estados, Neon URL, RSA PEM, W3C traceparent)
+- co.resto.nucleo.ResilienciaTest:     3 PASSED, 0 FAILED (backoff+jitter, no reintento 4xx, Circuit Breaker CLOSED/OPEN/HALF_OPEN)
+- co.resto.catalogo.CatalogoTest:      3 PASSED, 0 FAILED (health live/ready 200/503, rechazo sin SEED_CLAVE, ataques JWT RS256 + RBAC)
+- co.resto.pedidos.PedidosTest:        1 PASSED, 0 FAILED (flujo completo pedido, anti-BOLA, comanda vacía, pago atómico, recibo PDF)
+- co.resto.bff.BffTest:                4 PASSED, 0 FAILED (agregación + traceparent, reintento 503, Circuit Breaker OPEN + X-Degraded, health live/ready 200/503)
+- co.resto.bff.AceptacionSuiteTest:    1 PASSED, 0 FAILED (los 10 casos de aceptación end-to-end a través de rc-bff -> rc-catalogo + rc-pedidos)
+============================================================
+TOTAL GRADLE: 22 testcases PASSED, 0 FAILED, 0 SKIPPED (BUILD SUCCESSFUL)
+============================================================
+
+Ejecución en vivo contra Render Producción (2026-12-01):
+$ .\tools\pruebas_aceptacion.ps1 -BaseUrl "https://rc-bff.onrender.com" -SeedClave "<SEED_CLAVE>"
+- Test 1..10: [PASSED] contra https://rc-bff.onrender.com (rc-catalogo + rc-pedidos + Neon PostgreSQL)
+============================================================
+TOTAL RENDER PRODUCCIÓN: 10 PASSED, 0 FAILED (28,57 segundos)
+============================================================

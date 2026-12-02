@@ -1,0 +1,43 @@
+sequenceDiagram
+    autonumber
+    actor Cliente as Cliente HTTPS (curl / pruebas)
+    participant Edge as Nginx Edge / TLS Render
+    participant BFF as rc-bff (Circuit Breaker)
+    participant Cat as rc-catalogo (BD #1)
+    participant Ped as rc-pedidos (BD #2)
+
+    Note over Cliente,Ped: Flujo 1: Falla Transitoria y Recuperación (Backoff Exponencial + Jitter)
+    Cliente->>Edge: GET /v1/productos (Bearer JWT RS256 + traceparent W3C)
+    Edge->>BFF: Proxy /v1/productos (traceparent)
+    BFF->>Cat: Intento 1: GET /productos
+    Cat-->>BFF: HTTP 503 Service Unavailable (falla transitoria)
+    Note over BFF: Backoff exponencial + jitter (150ms..225ms)
+    BFF->>Cat: Intento 2: GET /productos
+    Cat-->>BFF: HTTP 503 Service Unavailable
+    Note over BFF: Backoff exponencial + jitter (300ms..450ms)
+    BFF->>Cat: Intento 3: GET /productos
+    Cat-->>BFF: HTTP 200 OK (catálogo recuperado)
+    BFF-->>Edge: HTTP 200 OK (X-Trace-Id + traceparent)
+    Edge-->>Cliente: HTTP 200 OK (operación normal)
+
+    Note over Cliente,Ped: Flujo 2: Falla Persistente en rc-pedidos -> Circuit Breaker OPEN + Degradación Graceful
+    Cliente->>Edge: GET /v1/mesas (Bearer JWT RS256 + traceparent W3C)
+    Edge->>BFF: Proxy /v1/mesas
+    par Agregación paralela en BFF
+        BFF->>Cat: GET /mesas (traceparent)
+        Cat-->>BFF: HTTP 200 OK (lista de mesas)
+    and
+        BFF->>Ped: GET /pedidos/activos (traceparent)
+        Ped-->>BFF: HTTP 503 / Timeout (umbral >= 50% en ventana deslizante)
+        Note over BFF: Circuit Breaker rc-pedidos: CLOSED -> OPEN (cooldown 15s)
+    end
+    BFF-->>Edge: HTTP 200 OK (X-Degraded: true, X-Circuit-Breaker: OPEN, lista mesas catálogo)
+    Edge-->>Cliente: HTTP 200 OK (X-Degraded: true, X-Circuit-Breaker: OPEN)
+    Note over Cliente: El consumidor recibe mapa de mesas sin error bloqueante
+
+    Note over Cliente,Ped: Flujo 3: Fail-Fast en rutas dependientes de rc-pedidos con Breaker OPEN
+    Cliente->>Edge: GET /v1/pedidos/1
+    Edge->>BFF: Proxy /v1/pedidos/1
+    Note over BFF: Breaker OPEN bloquea llamada sin saturar rc-pedidos
+    BFF-->>Edge: HTTP 503 (X-Circuit-Breaker: OPEN)
+    Edge-->>Cliente: HTTP 503 Service Unavailable (fail-fast en < 1 ms)
