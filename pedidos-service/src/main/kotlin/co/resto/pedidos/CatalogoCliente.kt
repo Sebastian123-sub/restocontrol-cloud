@@ -43,7 +43,7 @@ class CatalogoHttpCliente(
     }
 
     private suspend fun <T> ejecutar(bloque: suspend () -> T): T = try {
-        PoliticaResiliencia.ejecutarResiliente(breaker) { bloque() }
+        PoliticaResiliencia.ejecutarResiliente(breaker, maxIntentos = 1) { bloque() }
     } catch (e: CircuitBreakerAbiertoException) {
         throw DependenciaNoDisponibleException("Circuit Breaker OPEN para catálogo")
     }

@@ -54,7 +54,7 @@ private fun generarClaves() {
     println("Privada guardada en: ${privFile.absolutePath} (NO subir a Git)")
     println("Pública guardada en: ${pubFile.absolutePath}")
     println()
-    println("Copia esta línea EXACTA en RC_JWT_PUBLIC_KEY de rc-catalogo y rc-pedidos en Render:")
+    println("Copia esta línea EXACTA en RC_JWT_PUBLIC_KEY de rc-catalogo, rc-pedidos y rc-bff en Render:")
     println(singleLinePub)
     println()
     println("(Opcional: si usas POST /auth/login en Render, pega esta en RC_JWT_PRIVATE_KEY solo de rc-catalogo):")

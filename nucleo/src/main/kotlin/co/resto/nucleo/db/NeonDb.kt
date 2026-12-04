@@ -79,7 +79,7 @@ object NeonDb {
             connectionTimeout = 10_000
             validationTimeout = 3_000
             keepaliveTime = 60_000
-            maxLifetime = 300_000
+            maxLifetime = 240_000
             connectionTestQuery = "SELECT 1"
         }
         val ds = HikariDataSource(cfg)

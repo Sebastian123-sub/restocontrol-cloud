@@ -63,6 +63,8 @@ services:
       rc-pedidos: { condition: service_started }
     environment:
       PORT: 8080
+      RC_JWT_PUBLIC_KEY: ${RC_JWT_PUBLIC_KEY:?define RC_JWT_PUBLIC_KEY en .env}
+      RC_JWT_AUDIENCE: ${RC_JWT_AUDIENCE:-restocontrol-api}
       RC_URL_CATALOGO: http://rc-catalogo:8081
       RC_URL_PEDIDOS: http://rc-pedidos:8082
       RC_TIMEOUT_CONEXION_MS: ${RC_TIMEOUT_CONEXION_MS:-15000}
@@ -77,6 +79,8 @@ services:
       rc-pedidos: { condition: service_started }
     environment:
       PORT: 8080
+      RC_JWT_PUBLIC_KEY: ${RC_JWT_PUBLIC_KEY:?define RC_JWT_PUBLIC_KEY en .env}
+      RC_JWT_AUDIENCE: ${RC_JWT_AUDIENCE:-restocontrol-api}
       RC_URL_CATALOGO: http://rc-catalogo:8081
       RC_URL_PEDIDOS: http://rc-pedidos:8082
       RC_TIMEOUT_CONEXION_MS: ${RC_TIMEOUT_CONEXION_MS:-15000}

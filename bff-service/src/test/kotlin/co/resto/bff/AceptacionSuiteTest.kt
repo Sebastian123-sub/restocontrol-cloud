@@ -169,7 +169,8 @@ class AceptacionSuiteTest {
             moduloBff(
                 urlCatalogoOverride = "http://catalogo.local",
                 urlPedidosOverride = "http://pedidos.local",
-                httpClientOverride = httpInterno
+                httpClientOverride = httpInterno,
+                publicKeyOverride = pub
             )
         }
 

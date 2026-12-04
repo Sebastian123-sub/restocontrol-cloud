@@ -8,6 +8,8 @@ import co.resto.nucleo.observabilidad.configurarComun
 import co.resto.nucleo.observabilidad.instrumentar
 import co.resto.nucleo.observabilidad.traceparentSaliente
 import co.resto.nucleo.resiliencia.*
+import co.resto.nucleo.seguridad.configurarSeguridadRS256
+import co.resto.nucleo.seguridad.requerirScope
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.cio.*
@@ -18,6 +20,8 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
+import io.ktor.server.auth.*
+import io.ktor.server.auth.jwt.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.request.*
@@ -27,6 +31,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
+import java.security.interfaces.RSAPublicKey
 
 private const val SERVICIO = "rc-bff"
 
@@ -41,7 +46,8 @@ fun Application.moduloBff(
     urlPedidosOverride: String? = null,
     httpClientOverride: HttpClient? = null,
     breakerCatalogoOverride: CircuitBreaker? = null,
-    breakerPedidosOverride: CircuitBreaker? = null
+    breakerPedidosOverride: CircuitBreaker? = null,
+    publicKeyOverride: RSAPublicKey? = null
 ) {
     val urlCatalogo = (urlCatalogoOverride
         ?: System.getenv("RC_URL_CATALOGO")?.takeIf { it.isNotBlank() }
@@ -67,9 +73,14 @@ fun Application.moduloBff(
     val breakerCatalogo = breakerCatalogoOverride ?: CircuitBreaker("rc-catalogo")
     val breakerPedidos = breakerPedidosOverride ?: CircuitBreaker("rc-pedidos")
 
+    val validarJwtEnBorde = publicKeyOverride != null || !System.getenv("RC_JWT_PUBLIC_KEY").isNullOrBlank()
+
     instrumentar(SERVICIO)
     configurarComun()
-    rutasBff(client, urlCatalogo, urlPedidos, breakerCatalogo, breakerPedidos)
+    if (validarJwtEnBorde) {
+        configurarSeguridadRS256(publicKeyOverride)
+    }
+    rutasBff(client, urlCatalogo, urlPedidos, breakerCatalogo, breakerPedidos, validarJwtEnBorde)
 }
 
 fun Application.rutasBff(
@@ -77,15 +88,16 @@ fun Application.rutasBff(
     urlCatalogo: String,
     urlPedidos: String,
     breakerCatalogo: CircuitBreaker,
-    breakerPedidos: CircuitBreaker
+    breakerPedidos: CircuitBreaker,
+    validarJwtEnBorde: Boolean = false
 ) {
     val log = LoggerFactory.getLogger(SERVICIO)
 
-    /** Ejecuta una llamada HTTP con Circuit Breaker, Backoff Exponencial y Jitter (solo reintenta 502/503/504 o red). */
+    /** Ejecuta una llamada HTTP con Circuit Breaker, Backoff Exponencial y Jitter (solo reintenta 502/503/504 o red; máx 2 intentos en esta sola capa). */
     suspend fun llamarConResiliencia(
         breaker: CircuitBreaker,
         bloque: suspend () -> HttpResponse
-    ): HttpResponse = PoliticaResiliencia.ejecutarResiliente(breaker) {
+    ): HttpResponse = PoliticaResiliencia.ejecutarResiliente(breaker, maxIntentos = 2) {
         val resp = bloque()
         if (resp.status.value in PoliticaResiliencia.CODIGOS_REINTENTABLES) {
             throw ServicioTransitorioException(resp.status.value, "${breaker.nombre} respondió ${resp.status.value}")
@@ -141,9 +153,12 @@ fun Application.rutasBff(
         call.respondBytes(bytes = bytes, contentType = ct, status = resp.status)
     }
 
-    fun Route.registrarRutasApi() {
+    fun Route.registrarRutasProtegidas() {
         // ---- Agregación en paralelo con Circuit Breaker + Reintentos + Degradación Graceful
         get("/mesas") {
+            if (validarJwtEnBorde) {
+                call.principal<JWTPrincipal>()!!.requerirScope("mesas:leer")
+            }
             val auth = call.request.header(HttpHeaders.Authorization)
             val trace = call.traceparentSaliente()
             coroutineScope {
@@ -207,7 +222,6 @@ fun Application.rutasBff(
         }
 
         // ---- Rutas hacia rc-catalogo
-        post("/auth/login") { reenviar(call, urlCatalogo, breakerCatalogo) }
         get("/productos") { reenviar(call, urlCatalogo, breakerCatalogo) }
         get("/productos/{id}") { reenviar(call, urlCatalogo, breakerCatalogo) }
         post("/productos") { reenviar(call, urlCatalogo, breakerCatalogo) }
@@ -233,6 +247,15 @@ fun Application.rutasBff(
         post("/pedidos/{id}/pago") { reenviar(call, urlPedidos, breakerPedidos) }
         get("/pedidos/{id}/recibo.pdf") { reenviar(call, urlPedidos, breakerPedidos) }
         get("/reportes/{ruta}") { reenviar(call, urlPedidos, breakerPedidos) }
+    }
+
+    fun Route.registrarRutasApi() {
+        post("/auth/login") { reenviar(call, urlCatalogo, breakerCatalogo) }
+        if (validarJwtEnBorde) {
+            authenticate("auth-jwt") { registrarRutasProtegidas() }
+        } else {
+            registrarRutasProtegidas()
+        }
     }
 
     routing {

@@ -1,7 +1,9 @@
 package co.resto.bff
 
+import co.resto.nucleo.dominio.Rol
 import co.resto.nucleo.resiliencia.CircuitBreaker
 import co.resto.nucleo.resiliencia.EstadoBreaker
+import co.resto.nucleo.seguridad.generarTokenRS256
 import io.ktor.client.*
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.contentnegotiation.*
@@ -11,6 +13,9 @@ import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.testing.*
 import kotlinx.serialization.json.Json
+import java.security.KeyPairGenerator
+import java.security.interfaces.RSAPrivateKey
+import java.security.interfaces.RSAPublicKey
 import kotlin.test.*
 
 class BffTest {
@@ -50,7 +55,7 @@ class BffTest {
         var intentos = 0
         val mockEngine = MockEngine { req ->
             intentos++
-            if (intentos < 3) {
+            if (intentos < 2) {
                 respond("""{"error":"Transitorio"}""", HttpStatusCode.ServiceUnavailable)
             } else {
                 respond(
@@ -67,7 +72,7 @@ class BffTest {
 
         val resp = client.get("/productos")
         assertEquals(HttpStatusCode.OK, resp.status)
-        assertEquals(3, intentos)
+        assertEquals(2, intentos)
     }
 
     @Test fun `circuit breaker OPEN y degradacion graceful en GET mesas`() = testApplication {
@@ -149,5 +154,38 @@ class BffTest {
         val notReady = client.get("/health/ready")
         assertEquals(HttpStatusCode.ServiceUnavailable, notReady.status)
         assertTrue(notReady.bodyAsText().contains("not_ready"))
+    }
+
+    @Test fun `BFF valida JWT RS256 en el borde y rechaza 401 sin token y 403 sin scope`() = testApplication {
+        val kp = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val pub = kp.public as RSAPublicKey
+        val priv = kp.private as RSAPrivateKey
+
+        val mockEngine = MockEngine { req ->
+            when (req.url.encodedPath) {
+                "/mesas" -> respond("""[{"id":1,"numero":1,"capacidad":4,"estado":"LIBRE"}]""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()))
+                "/pedidos/activos" -> respond("[]", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()))
+                else -> respond("{}", HttpStatusCode.OK)
+            }
+        }
+        val mockClient = HttpClient(mockEngine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        application { moduloBff("http://cat", "http://ped", mockClient, publicKeyOverride = pub) }
+
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/mesas").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/mesas") {
+            header(HttpHeaders.Authorization, "Bearer token.invalido")
+        }.status)
+
+        val sinScope = generarTokenRS256(priv, 1, "Ana", Rol.MESERO, scopes = listOf("pedidos:leer"))
+        assertEquals(HttpStatusCode.Forbidden, client.get("/v1/mesas") {
+            header(HttpHeaders.Authorization, "Bearer $sinScope")
+        }.status)
+
+        val valido = generarTokenRS256(priv, 1, "Ana", Rol.MESERO)
+        assertEquals(HttpStatusCode.OK, client.get("/v1/mesas") {
+            header(HttpHeaders.Authorization, "Bearer $valido")
+        }.status)
     }
 }

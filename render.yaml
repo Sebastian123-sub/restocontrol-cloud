@@ -51,6 +51,10 @@ services:
     envVars:
       - key: RC_ENTORNO
         value: prod
+      - key: RC_JWT_PUBLIC_KEY
+        sync: false
+      - key: RC_JWT_AUDIENCE
+        value: restocontrol-api
       - key: RC_URL_CATALOGO
         sync: false
       - key: RC_URL_PEDIDOS

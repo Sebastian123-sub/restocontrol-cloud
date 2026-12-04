@@ -26,9 +26,9 @@ Cliente (HTTPS / curl / Swagger / pruebas_aceptacion)
 | :--- | :--- | :--- | :--- |
 | `RC_ENTORNO` | `prod` | `prod` | `prod` |
 | `RC_DATABASE_URL` | Cadena Neon de `rc-catalogo` | Cadena Neon de `rc-pedidos` | *No aplica (sin BD)* |
-| `RC_JWT_PUBLIC_KEY` | Contenido de `publica.pem` (1 línea `\n`) | Contenido de `publica.pem` (1 línea `\n`) | *No aplica (solo retransmite)* |
+| `RC_JWT_PUBLIC_KEY` | Contenido de `publica.pem` (1 línea `\n`) | Contenido de `publica.pem` (1 línea `\n`) | Contenido de `publica.pem` (1 línea `\n`) |
 | `RC_JWT_PRIVATE_KEY` | *(Opcional)* Solo si usas `POST /auth/login` en App | *No aplica* | *No aplica* |
-| `RC_JWT_AUDIENCE` | `restocontrol-api` | `restocontrol-api` | *No aplica* |
+| `RC_JWT_AUDIENCE` | `restocontrol-api` | `restocontrol-api` | `restocontrol-api` |
 | `RC_URL_CATALOGO` | *No aplica* | URL HTTPS de `rc-catalogo` (sin `/` final) | URL HTTPS de `rc-catalogo` (sin `/` final) |
 | `RC_URL_PEDIDOS` | *No aplica* | *No aplica* | URL HTTPS de `rc-pedidos` (sin `/` final) |
 | `RC_TIMEOUT_CONEXION_MS` | Por defecto | `15000` | `15000` |
