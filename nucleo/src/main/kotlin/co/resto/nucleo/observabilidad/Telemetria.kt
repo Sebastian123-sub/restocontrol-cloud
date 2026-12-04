@@ -6,6 +6,7 @@ import co.resto.nucleo.dominio.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
+import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.request.*
@@ -143,8 +144,9 @@ fun Application.configurarComun() {
         exception<ConflictoException> { c, e -> c.respond(HttpStatusCode.Conflict, err(e)) }
         exception<ProhibidoException> { c, e -> c.respond(HttpStatusCode.Forbidden, err(e)) }
         exception<SolicitudInvalidaException> { c, e -> c.respond(HttpStatusCode.UnprocessableEntity, err(e)) }
+        exception<BadRequestException> { c, _ -> c.respond(HttpStatusCode.UnprocessableEntity, mapOf("error" to "Cuerpo de la petición inválido")) }
+        exception<SerializationException> { c, _ -> c.respond(HttpStatusCode.UnprocessableEntity, mapOf("error" to "Cuerpo de la petición inválido")) }
         exception<DependenciaNoDisponibleException> { c, e -> c.respond(HttpStatusCode.ServiceUnavailable, err(e)) }
-        exception<SerializationException> { c, _ -> c.respond(HttpStatusCode.BadRequest, mapOf("error" to "Cuerpo de la petición inválido")) }
         exception<Throwable> { c, e ->
             c.application.log.error("Error no controlado", e)
             c.respond(HttpStatusCode.InternalServerError, mapOf("error" to "Error interno"))

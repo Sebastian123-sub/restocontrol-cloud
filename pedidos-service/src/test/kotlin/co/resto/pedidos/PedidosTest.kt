@@ -94,4 +94,32 @@ class PedidosTest {
         assertEquals(HttpStatusCode.OK, pdfResp.status)
         assertEquals(ContentType.Application.Pdf, pdfResp.contentType())
     }
+
+    @Test fun `cuerpo JSON incompleto o malformado devuelve 422 y nunca 500`() = testApplication {
+        val ds = NeonDb.init("classpath:db/pedidos_test", databaseUrlOverride = testDbUrl())
+        application { moduloPedidos(ds, pub, FakeCatalogoCliente()) }
+
+        val mesero = generarTokenRS256(priv, 1, "Ana", Rol.MESERO)
+
+        val faltanCampos = client.post("/pedidos") {
+            header(HttpHeaders.Authorization, "Bearer $mesero")
+            contentType(ContentType.Application.Json)
+            setBody("""{"dias":99}""")
+        }
+        assertEquals(HttpStatusCode.UnprocessableEntity, faltanCampos.status)
+
+        val vacio = client.post("/pedidos") {
+            header(HttpHeaders.Authorization, "Bearer $mesero")
+            contentType(ContentType.Application.Json)
+            setBody("""{}""")
+        }
+        assertEquals(HttpStatusCode.UnprocessableEntity, vacio.status)
+
+        val malformado = client.post("/pedidos") {
+            header(HttpHeaders.Authorization, "Bearer $mesero")
+            contentType(ContentType.Application.Json)
+            setBody("""{"mesaId":""")
+        }
+        assertEquals(HttpStatusCode.UnprocessableEntity, malformado.status)
+    }
 }

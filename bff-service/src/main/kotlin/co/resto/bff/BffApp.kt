@@ -59,7 +59,7 @@ fun Application.moduloBff(
     val connectMs = System.getenv("RC_TIMEOUT_CONEXION_MS")?.toLongOrNull() ?: 15_000L
     val readMs = System.getenv("RC_TIMEOUT_LECTURA_MS")?.toLongOrNull() ?: 60_000L
 
-    val client = httpClientOverride ?: HttpClient(CIO) {
+    fun nuevoClienteHttp() = HttpClient(CIO) {
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true; isLenient = true })
         }
@@ -69,6 +69,10 @@ fun Application.moduloBff(
             socketTimeoutMillis = readMs
         }
     }
+
+    // Un cliente (pool = bulkhead) y un Circuit Breaker independiente por dependencia
+    val clientCatalogo = httpClientOverride ?: nuevoClienteHttp()
+    val clientPedidos = httpClientOverride ?: nuevoClienteHttp()
 
     val breakerCatalogo = breakerCatalogoOverride ?: CircuitBreaker("rc-catalogo")
     val breakerPedidos = breakerPedidosOverride ?: CircuitBreaker("rc-pedidos")
@@ -80,11 +84,12 @@ fun Application.moduloBff(
     if (validarJwtEnBorde) {
         configurarSeguridadRS256(publicKeyOverride)
     }
-    rutasBff(client, urlCatalogo, urlPedidos, breakerCatalogo, breakerPedidos, validarJwtEnBorde)
+    rutasBff(clientCatalogo, clientPedidos, urlCatalogo, urlPedidos, breakerCatalogo, breakerPedidos, validarJwtEnBorde)
 }
 
 fun Application.rutasBff(
-    client: HttpClient,
+    clientCatalogo: HttpClient,
+    clientPedidos: HttpClient,
     urlCatalogo: String,
     urlPedidos: String,
     breakerCatalogo: CircuitBreaker,
@@ -106,7 +111,7 @@ fun Application.rutasBff(
     }
 
     /** Reenvía una petición HTTP preservando método, query, cuerpo, Authorization y traceparent (normalizando prefijo /v1). */
-    suspend fun reenviar(call: ApplicationCall, targetBase: String, breaker: CircuitBreaker) {
+    suspend fun reenviar(call: ApplicationCall, cli: HttpClient, targetBase: String, breaker: CircuitBreaker) {
         val rawUri = call.request.uri
         val pathConQuery = when {
             rawUri.startsWith("/v1/") -> rawUri.removePrefix("/v1")
@@ -127,7 +132,7 @@ fun Application.rutasBff(
 
         val resp: HttpResponse = try {
             llamarConResiliencia(breaker) {
-                client.request(destino) {
+                cli.request(destino) {
                     method = metodo
                     auth?.let { header(HttpHeaders.Authorization, it) }
                     header("traceparent", trace)
@@ -164,7 +169,7 @@ fun Application.rutasBff(
             coroutineScope {
                 val mesasDeferred = async {
                     llamarConResiliencia(breakerCatalogo) {
-                        client.get("$urlCatalogo/mesas") {
+                        clientCatalogo.get("$urlCatalogo/mesas") {
                             auth?.let { header(HttpHeaders.Authorization, it) }
                             header("traceparent", trace)
                         }
@@ -173,7 +178,7 @@ fun Application.rutasBff(
                 val activosDeferred = async {
                     runCatching {
                         llamarConResiliencia(breakerPedidos) {
-                            client.get("$urlPedidos/pedidos/activos") {
+                            clientPedidos.get("$urlPedidos/pedidos/activos") {
                                 auth?.let { header(HttpHeaders.Authorization, it) }
                                 header("traceparent", trace)
                             }
@@ -222,35 +227,35 @@ fun Application.rutasBff(
         }
 
         // ---- Rutas hacia rc-catalogo
-        get("/productos") { reenviar(call, urlCatalogo, breakerCatalogo) }
-        get("/productos/{id}") { reenviar(call, urlCatalogo, breakerCatalogo) }
-        post("/productos") { reenviar(call, urlCatalogo, breakerCatalogo) }
-        put("/productos/{id}") { reenviar(call, urlCatalogo, breakerCatalogo) }
-        patch("/productos/{id}/disponibilidad") { reenviar(call, urlCatalogo, breakerCatalogo) }
-        get("/usuarios") { reenviar(call, urlCatalogo, breakerCatalogo) }
-        post("/usuarios") { reenviar(call, urlCatalogo, breakerCatalogo) }
+        get("/productos") { reenviar(call, clientCatalogo, urlCatalogo, breakerCatalogo) }
+        get("/productos/{id}") { reenviar(call, clientCatalogo, urlCatalogo, breakerCatalogo) }
+        post("/productos") { reenviar(call, clientCatalogo, urlCatalogo, breakerCatalogo) }
+        put("/productos/{id}") { reenviar(call, clientCatalogo, urlCatalogo, breakerCatalogo) }
+        patch("/productos/{id}/disponibilidad") { reenviar(call, clientCatalogo, urlCatalogo, breakerCatalogo) }
+        get("/usuarios") { reenviar(call, clientCatalogo, urlCatalogo, breakerCatalogo) }
+        post("/usuarios") { reenviar(call, clientCatalogo, urlCatalogo, breakerCatalogo) }
 
         // ---- Rutas hacia rc-pedidos
-        get("/mesas/{id}/pedido-activo") { reenviar(call, urlPedidos, breakerPedidos) }
-        post("/pedidos") { reenviar(call, urlPedidos, breakerPedidos) }
-        get("/pedidos/cocina") { reenviar(call, urlPedidos, breakerPedidos) }
-        get("/pedidos/listos") { reenviar(call, urlPedidos, breakerPedidos) }
-        get("/pedidos/{id}") { reenviar(call, urlPedidos, breakerPedidos) }
-        post("/pedidos/{id}/lineas") { reenviar(call, urlPedidos, breakerPedidos) }
-        patch("/pedidos/{id}/lineas/{lineaId}") { reenviar(call, urlPedidos, breakerPedidos) }
-        delete("/pedidos/{id}/lineas/{lineaId}") { reenviar(call, urlPedidos, breakerPedidos) }
-        post("/pedidos/{id}/enviar") { reenviar(call, urlPedidos, breakerPedidos) }
-        post("/pedidos/{id}/entregar") { reenviar(call, urlPedidos, breakerPedidos) }
-        post("/pedidos/{id}/cancelar") { reenviar(call, urlPedidos, breakerPedidos) }
-        post("/pedidos/{id}/listo") { reenviar(call, urlPedidos, breakerPedidos) }
-        get("/pedidos/{id}/cuenta") { reenviar(call, urlPedidos, breakerPedidos) }
-        post("/pedidos/{id}/pago") { reenviar(call, urlPedidos, breakerPedidos) }
-        get("/pedidos/{id}/recibo.pdf") { reenviar(call, urlPedidos, breakerPedidos) }
-        get("/reportes/{ruta}") { reenviar(call, urlPedidos, breakerPedidos) }
+        get("/mesas/{id}/pedido-activo") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        post("/pedidos") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        get("/pedidos/cocina") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        get("/pedidos/listos") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        get("/pedidos/{id}") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        post("/pedidos/{id}/lineas") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        patch("/pedidos/{id}/lineas/{lineaId}") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        delete("/pedidos/{id}/lineas/{lineaId}") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        post("/pedidos/{id}/enviar") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        post("/pedidos/{id}/entregar") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        post("/pedidos/{id}/cancelar") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        post("/pedidos/{id}/listo") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        get("/pedidos/{id}/cuenta") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        post("/pedidos/{id}/pago") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        get("/pedidos/{id}/recibo.pdf") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
+        get("/reportes/{ruta}") { reenviar(call, clientPedidos, urlPedidos, breakerPedidos) }
     }
 
     fun Route.registrarRutasApi() {
-        post("/auth/login") { reenviar(call, urlCatalogo, breakerCatalogo) }
+        post("/auth/login") { reenviar(call, clientCatalogo, urlCatalogo, breakerCatalogo) }
         if (validarJwtEnBorde) {
             authenticate("auth-jwt") { registrarRutasProtegidas() }
         } else {
@@ -266,12 +271,12 @@ fun Application.rutasBff(
             val (catOk, pedOk) = coroutineScope {
                 val a = async {
                     runCatching {
-                        client.get("$urlCatalogo/health/ready") { header("traceparent", trace) }.status.isSuccess()
+                        clientCatalogo.get("$urlCatalogo/health/ready") { header("traceparent", trace) }.status.isSuccess()
                     }.getOrDefault(false)
                 }
                 val b = async {
                     runCatching {
-                        client.get("$urlPedidos/health/ready") { header("traceparent", trace) }.status.isSuccess()
+                        clientPedidos.get("$urlPedidos/health/ready") { header("traceparent", trace) }.status.isSuccess()
                     }.getOrDefault(false)
                 }
                 a.await() to b.await()
